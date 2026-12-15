@@ -6,8 +6,11 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.config import get_settings
+from app.db import SessionLocal
 from app import tasks
 from app.errors import install_error_handlers
 from app.routers import (
@@ -108,9 +111,20 @@ def create_app() -> FastAPI:
     for module in (auth_customer, auth_admin, customer, admin_orders, admin_shipments, admin_backoffice, webhooks, files, setup, legal):
         app.include_router(module.router)
 
-    @app.get("/health", include_in_schema=False)
+    @app.get("/health", include_in_schema=False)  # Render's health check
+    @app.get("/healthz", include_in_schema=False)  # the platform standard
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz", include_in_schema=False)
+    async def readyz() -> JSONResponse:
+        """Readiness for monitoring: 503 when the database does not answer. Names the dependency, never the error."""
+        try:
+            async with SessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+        except Exception:  # noqa: BLE001: any failure means "not ready"
+            return JSONResponse({"status": "degraded", "checks": {"db": "down"}}, status_code=503)
+        return JSONResponse({"status": "ok", "checks": {"db": "ok"}})
 
     return app
 
