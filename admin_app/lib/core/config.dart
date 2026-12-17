@@ -14,6 +14,6 @@ class AppConfig {
   static const isTest = appFlavor == 'integration';
   static const appTitle = isTest ? 'Flariane Admin TEST' : 'Flariane Admin';
 
-  /// Lock the app (biometrics / device PIN) after this long in the background.
+  /// Require device unlock or a full web login after this long in the background.
   static const lockAfter = Duration(minutes: 5);
 }

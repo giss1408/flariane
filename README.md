@@ -30,6 +30,17 @@ cd admin_app && flutter run              # or --dart-define=API_BASE_URL=https:/
 cd customer_app && flutter run
 ```
 
+Admin web requires Flutter 3.47+ (Dart 3.14+). Use a browser-reachable API URL; `10.0.2.2` is
+only for Android emulators:
+
+```bash
+cd admin_app && flutter run -d chrome --web-port=3000 --dart-define=API_BASE_URL=http://localhost:8000
+flutter build web --release --dart-define=API_BASE_URL=https://flariane-api.regisse.com
+```
+
+Web sign-in registers a separate browser device and follows the same approval flow as the mobile app.
+Serve over HTTPS outside localhost, and allow the web origin in the API's `FLR_CORS_ORIGINS` (the default only allows `http://localhost:3000` and `:3001`, hence `--web-port=3000`).
+
 Payments are manual: the customer pays a Flariane Wave / Orange / Moov number, sends the screenshot, and an
 admin confirms it. There is no Wave API. WhatsApp messages and push notifications are logged instead of sent in dev.
 

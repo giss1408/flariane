@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flariane_admin/core/api_client.dart';
 import 'package:flariane_admin/core/secure_store.dart';
 import 'package:flariane_admin/core/session.dart';
@@ -145,5 +147,97 @@ void main() {
     await settle();
     container.read(sessionProvider.notifier).lock();
     expect(container.read(sessionProvider).status, SessionStatus.loggedOut);
+  });
+
+  group('in the browser', () {
+    late ProviderContainer web;
+
+    setUp(() {
+      store.values.addAll({Keys.deviceId: '7', Keys.deviceSecret: 'sekret', Keys.refreshToken: 'r1'});
+      web = ProviderContainer(overrides: [
+        adminApiProvider.overrideWithValue(api),
+        secureStoreProvider.overrideWithValue(store),
+        unlockerProvider.overrideWithValue(unlocker),
+        apiClientProvider.overrideWithValue(client),
+        webModeProvider.overrideWithValue(true),
+      ]);
+      addTearDown(web.dispose);
+      when(() => api.refresh(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenAnswer((_) async => Tokens('a2', 'r2'));
+      when(() => api.me()).thenAnswer((_) async => me);
+      when(() => api.logout(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenAnswer((_) async {});
+    });
+
+    void activeAgo(Duration ago) =>
+        store.values[Keys.lastActive] = '${DateTime.now().subtract(ago).millisecondsSinceEpoch}';
+
+    Future<void> start() async {
+      web.read(sessionProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    test('a reload shortly after use reopens the session', () async {
+      activeAgo(const Duration(minutes: 1));
+      await start();
+      expect(web.read(sessionProvider).status, SessionStatus.loggedIn);
+    });
+
+    test('a reload after the idle limit asks for a full login and revokes the session', () async {
+      activeAgo(const Duration(hours: 3));
+      await start();
+      expect(web.read(sessionProvider).status, SessionStatus.loggedOut);
+      expect(store.values.containsKey(Keys.refreshToken), isFalse);
+      verifyNever(() => api.refresh(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')));
+      verify(() => api.logout(refreshToken: 'r1', deviceId: 7, deviceSecret: 'sekret')).called(1);
+    });
+
+    test('a session with no activity record is not trusted', () async {
+      await start();
+      expect(web.read(sessionProvider).status, SessionStatus.loggedOut);
+    });
+
+    test('an idle session is closed on screen before the server answers', () async {
+      activeAgo(const Duration(minutes: 1));
+      await start();
+      final revoke = Completer<void>();
+      when(() => api.logout(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenAnswer((_) => revoke.future);
+      final locking = web.read(sessionProvider.notifier).lock();
+      await Future<void>.delayed(Duration.zero);
+      expect(web.read(sessionProvider).status, SessionStatus.loggedOut);
+      expect(client.accessToken, isNull);
+      revoke.complete();
+      await locking;
+    });
+
+    test('a failed revoke does not stop the local logout', () async {
+      activeAgo(const Duration(minutes: 1));
+      await start();
+      when(() => api.logout(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenThrow(ApiException(null, 'network'));
+      await web.read(sessionProvider.notifier).lock();
+      expect(web.read(sessionProvider).status, SessionStatus.loggedOut);
+    });
+
+    test('offline at start can be retried once the network is back', () async {
+      activeAgo(const Duration(minutes: 1));
+      when(() => api.refresh(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenThrow(ApiException(null, 'network'));
+      await start();
+      expect(web.read(sessionProvider).status, SessionStatus.locked);
+      when(() => api.refresh(refreshToken: any(named: 'refreshToken'), deviceId: any(named: 'deviceId'), deviceSecret: any(named: 'deviceSecret')))
+          .thenAnswer((_) async => Tokens('a2', 'r2'));
+      // The real browser unlocker answers true: there is no device lock to ask.
+      expect(await web.read(sessionProvider.notifier).unlock(), isTrue);
+      expect(web.read(sessionProvider).status, SessionStatus.loggedIn);
+    });
+
+    test('touch records activity for the other tabs, and idleFor reads it', () async {
+      activeAgo(const Duration(minutes: 1));
+      await start();
+      await web.read(sessionProvider.notifier).touch();
+      expect((await web.read(sessionProvider.notifier).idleFor())!, lessThan(const Duration(seconds: 5)));
+    });
   });
 }

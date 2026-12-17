@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Device credentials and refresh token live only in Keychain (iOS) / Keystore (Android).
+/// Device credentials and refresh token live in the platform's secure storage.
 abstract class SecureStore {
   Future<String?> read(String key);
   Future<void> write(String key, String? value);
@@ -12,6 +12,7 @@ class Keys {
   static const deviceSecret = 'device_secret';
   static const refreshToken = 'refresh_token';
   static const email = 'email';
+  static const lastActive = 'last_active'; // ms since epoch; web only, shared by every tab
 }
 
 class PlatformSecureStore implements SecureStore {
