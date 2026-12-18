@@ -28,7 +28,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r flariane/backend/requirements.txt "./platform/kit[sso]"
+      - run: pip install -r flariane/backend/requirements.txt -r flariane/backend/requirements-dev.txt "./platform/kit[sso]"
       - run: cd flariane/backend && python -m pytest -q
       - name: the migrations apply to an empty database
         run: |
