@@ -39,6 +39,13 @@ flutter build web --release --dart-define=API_BASE_URL=https://flariane-api.regi
 ```
 
 Web sign-in registers a separate browser device and follows the same approval flow as the mobile app.
+A browser session ends after 5 minutes in the background (judged across all tabs) or when the tab is
+closed for that long, and then asks for a full login.
+
+A new device is never approved from the login itself, whatever name or platform it reports, so a
+reinstalled phone waits for approval like any other. Approve it from another approved device (the
+browser admin works), or, if it was the only one, call `/setup/reset-admin` with `FLR_SETUP_TOKEN`
+(this resets the password and authenticator key and revokes every device; unset the token afterwards).
 Serve over HTTPS outside localhost, and allow the web origin in the API's `FLR_CORS_ORIGINS` (the default only allows `http://localhost:3000` and `:3001`, hence `--web-port=3000`).
 
 Payments are manual: the customer pays a Flariane Wave / Orange / Moov number, sends the screenshot, and an

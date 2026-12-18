@@ -68,4 +68,5 @@ Load the one that matches the task:
 | Accepting by order id only | Accept names the quote version; only the latest `SENT`, unexpired version is accepted, under a row lock |
 | Admin app sending the total | App sends lines, freight, customs and fee; the server computes the total |
 | Buying from the live SHEIN cart without comparing | Tick each line against the approved quote; re-quote if the price rose past the buffer |
-| Building a web app | Mobile only: customer and admin Flutter apps; back office lives in the admin app |
+| Building a customer web app | The customer app is mobile only. The admin Flutter app also builds for the browser (`admin_app/web`); back office lives in it |
+| Approving a device from what the client sends (name, platform) | Password + TOTP must never approve a device. Approval comes from a super admin on an approved device, or `/setup/reset-admin` |

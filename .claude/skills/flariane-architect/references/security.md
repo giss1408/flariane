@@ -77,6 +77,13 @@ after authentication so they can key on the account (see `app/ratelimit.py`).
   tokens are bound to the device; a revoked device loses access at its next request.
 - **[P1]** Biometric/PIN unlock (`local_auth`) when the app returns after 5 min in background;
   full re-login (with TOTP) every 12 h. Tokens only in `flutter_secure_storage`.
+- **[P1]** Nothing the client sends (device name, platform) may approve a device: password + TOTP
+  is exactly what device approval defends against. A reinstalled phone stays pending until a
+  `SUPER_ADMIN` approves it from an approved device, or `/setup/reset-admin` revokes all devices.
+- **[P1]** Browser admin: one shared "last active" time across tabs; a session idle for 5 min, or
+  with no activity record on reload, needs a full login (no device lock to fall back on). Close the
+  session locally before revoking it on the server. Serialize refresh across tabs (Web Locks): a
+  reused refresh token revokes the whole family.
 - **[P1]** `/admin/*` routes accept only admin tokens; customer tokens are rejected there, and
   admin tokens are rejected on customer routes.
 - **[P2]** Mask customer phone numbers in the app (`+225 07 •• •• 45`); reveal on tap, logged.
