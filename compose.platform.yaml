@@ -6,7 +6,7 @@ x-common: &common
     context: ./backend
     additional_contexts:
       kit: ../platform/kit
-  image: flariane-backend:local
+  image: ${FLARIANE_IMAGE:-flariane-backend:local}   # platform/infra/scripts/deploy.sh sets the published image of one commit
   env_file: .env.platform
   restart: unless-stopped
   networks: [infra_net]
@@ -15,6 +15,9 @@ services:
   web:
     <<: *common
     container_name: flariane-web
+    environment:
+      # deploy.sh passes 0 for a rollback: an older image cannot migrate a newer database
+      RUN_MIGRATIONS: "${RUN_MIGRATIONS:-1}"
     mem_limit: 512m
     cpus: 1.0
     volumes: [uploads:/app/var/uploads]
