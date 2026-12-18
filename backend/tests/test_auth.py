@@ -368,25 +368,35 @@ async def test_consent_required_and_recorded(client: AsyncClient) -> None:
     assert (await client.post("/me/consent", headers=h)).json()["consent_required"] is False
 
 
-async def test_super_admin_reinstall_replaces_own_device(client: AsyncClient, admin: AdminFixture) -> None:
-    # The fixture's approved device is "Test phone"/android; the reinstalled app registers anew.
-    phone = {"name": "Test phone", "platform": "android"}
-    r = await _login(client, admin, phone)
-    assert r["http"] == 200 and r["status"] == "ok"
+async def test_super_admin_reinstall_stays_pending_and_keeps_the_old_device(client: AsyncClient, admin: AdminFixture) -> None:
+    # The fixture's approved device is "Test phone"/android. The client chooses its own name and platform,
+    # so a new device that repeats them proves nothing: password + code must not approve a device.
+    r = await _login(client, admin, {"name": "Test phone", "platform": "android"})
+    assert r["http"] == 200 and r["status"] == "device_pending" and r.get("tokens") is None
     async with SessionLocal() as db:
         old = await db.get(AdminDevice, admin.device.id)
-        assert old is not None and old.revoked_at is not None
+        assert old is not None and old.revoked_at is None and old.approved_at is not None
         new = await db.get(AdminDevice, r["device_id"])
-        assert new is not None and new.approved_at is not None and new.revoked_at is None
+        assert new is not None and new.approved_at is None
+    assert (await client.get("/admin/auth/me", headers=admin.headers)).status_code == 200  # old session untouched
 
 
-async def test_reinstall_of_other_platform_or_name_stays_pending(client: AsyncClient, admin: AdminFixture) -> None:
-    r = await _login(client, admin, {"name": "Other phone", "platform": "android"})
-    assert r["status"] == "device_pending"
-    r = await _login(client, admin, {"name": "Test phone", "platform": "ios"}, totp_at=int(time.time()) + 30)
-    assert r["status"] == "device_pending"
+async def test_copying_an_approved_device_name_and_platform_never_approves(client: AsyncClient, admin: AdminFixture) -> None:
+    for i, device in enumerate([{"name": "Test phone", "platform": "android"}, {"name": "Navigateur web", "platform": "web"}]):
+        r = await _login(client, admin, device, totp_at=int(time.time()) + 30 * i)
+        assert r["status"] == "device_pending"
     async with SessionLocal() as db:
         assert (await db.get(AdminDevice, admin.device.id)).revoked_at is None  # type: ignore[union-attr]
+
+
+async def test_reinstalled_phone_is_approved_from_the_old_device(client: AsyncClient, admin: AdminFixture) -> None:
+    saved = await _login(client, admin, {"name": "Test phone", "platform": "android"})
+    assert saved["status"] == "device_pending"
+    r = await client.post(f"/admin/devices/{saved['device_id']}/approve", headers=admin.headers)
+    assert r.status_code == 200
+    r = await _login(client, admin, {"device_id": saved["device_id"], "device_secret": saved["device_secret"], "name": "Test phone", "platform": "android"},
+                     totp_at=int(time.time()) + 30)
+    assert r["status"] == "ok" and r["tokens"]["access_token"]
 
 
 async def test_operator_reinstall_still_needs_approval(client: AsyncClient) -> None:
