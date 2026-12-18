@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:intl/intl.dart';
 
 import '../core/api_client.dart';
@@ -22,6 +23,10 @@ class Tokens {
 }
 
 /// One method per backend route used by the app. Throws [ApiException].
+/// Reads the picked image into memory: `XFile.path` is a blob: URL on the web, so the file cannot be opened by path.
+Future<MultipartFile> _imagePart(XFile file) async =>
+    MultipartFile.fromBytes(await file.readAsBytes(), filename: file.name.isEmpty ? 'image.jpg' : file.name);
+
 class AdminApi {
   AdminApi(this.client, {Dio? authDio})
       // Refresh goes through a bare Dio: refreshing inside the main client's queued error
@@ -145,8 +150,8 @@ class AdminApi {
         (j) => Quote.fromJson(j as Map<String, dynamic>),
       );
 
-  Future<Quote> uploadQuoteScreenshot(int orderId, String path) => client.call(
-        (d) async => d.post('/admin/orders/$orderId/quote-screenshot', data: FormData.fromMap({'file': await MultipartFile.fromFile(path)})),
+  Future<Quote> uploadQuoteScreenshot(int orderId, XFile file) => client.call(
+        (d) async => d.post('/admin/orders/$orderId/quote-screenshot', data: FormData.fromMap({'file': await _imagePart(file)})),
         (j) => Quote.fromJson(j as Map<String, dynamic>),
       );
 
@@ -309,8 +314,8 @@ class AdminApi {
         (j) => j as List<int>,
       );
 
-  Future<Map<String, dynamic>> uploadWaveQr(String path) => client.call(
-        (d) async => d.post('/admin/settings/wave-qr', data: FormData.fromMap({'file': await MultipartFile.fromFile(path)})),
+  Future<Map<String, dynamic>> uploadWaveQr(XFile file) => client.call(
+        (d) async => d.post('/admin/settings/wave-qr', data: FormData.fromMap({'file': await _imagePart(file)})),
         (j) => j as Map<String, dynamic>,
       );
 

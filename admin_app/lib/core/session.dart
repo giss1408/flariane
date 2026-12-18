@@ -10,6 +10,7 @@ import '../data/models.dart';
 import 'api_client.dart';
 import 'config.dart';
 import 'secure_store.dart';
+import 'web/tab_lock.dart';
 
 enum SessionStatus { loading, loggedOut, devicePending, locked, loggedIn }
 
@@ -34,6 +35,9 @@ class LocalAuthUnlocker implements DeviceUnlocker {
 
   @override
   Future<bool> unlock() async {
+    // The browser has no device lock to ask. Reached on the web only to retry after a network failure,
+    // and init() has already refused any session idle for longer than AppConfig.lockAfter.
+    if (kIsWeb) return true;
     try {
       if (!await _auth.isDeviceSupported()) return true; // no lock screen configured: nothing to check against
       return await _auth.authenticate(
@@ -51,12 +55,16 @@ final unlockerProvider = Provider<DeviceUnlocker>((_) => LocalAuthUnlocker());
 final apiClientProvider = Provider<ApiClient>((_) => ApiClient(baseUrl: AppConfig.apiBaseUrl));
 final adminApiProvider = Provider<AdminApi>((ref) => AdminApi(ref.watch(apiClientProvider)));
 
+/// True in the browser. A provider so the web rules can be tested on the VM.
+final webModeProvider = Provider<bool>((_) => kIsWeb);
+
 final sessionProvider = NotifierProvider<SessionController, SessionState>(SessionController.new);
 
 class SessionController extends Notifier<SessionState> {
   SecureStore get _store => ref.read(secureStoreProvider);
   AdminApi get _api => ref.read(adminApiProvider);
   ApiClient get _client => ref.read(apiClientProvider);
+  bool get _web => ref.read(webModeProvider);
 
   @override
   SessionState build() {
@@ -72,6 +80,12 @@ class SessionController extends Notifier<SessionState> {
     final refreshToken = await _store.read(Keys.refreshToken);
     if (refreshToken == null) {
       state = SessionState(SessionStatus.loggedOut, email: email);
+      return;
+    }
+    // The browser keeps the refresh token across reloads and tabs, and cannot ask for biometrics:
+    // a session idle for too long needs a full login instead.
+    if (_web && (await idleFor() ?? AppConfig.lockAfter) >= AppConfig.lockAfter) {
+      await logout();
       return;
     }
     // Remembered session: reopen directly (biometrics only after time in the background).
@@ -94,6 +108,11 @@ class SessionController extends Notifier<SessionState> {
     return Platform.isIOS ? 'ios' : 'android';
   }
 
+  static String get _deviceName {
+    if (kIsWeb) return 'Navigateur web';
+    return Platform.isIOS ? 'iPhone' : 'Téléphone Android';
+  }
+
   Future<void> login({required String email, required String password, required String totp}) async {
     final deviceIdRaw = await _store.read(Keys.deviceId);
     final deviceSecret = await _store.read(Keys.deviceSecret);
@@ -101,7 +120,7 @@ class SessionController extends Notifier<SessionState> {
       email: email.trim().toLowerCase(),
       password: password,
       totp: totp,
-      deviceName: _platform == 'ios' ? 'iPhone' : 'Téléphone Android',
+      deviceName: _deviceName,
       platform: _platform,
       deviceId: deviceSecret == null ? null : int.tryParse(deviceIdRaw ?? ''),
       deviceSecret: deviceSecret,
@@ -117,6 +136,7 @@ class SessionController extends Notifier<SessionState> {
     }
     _client.accessToken = result.accessToken;
     await _store.write(Keys.refreshToken, result.refreshToken);
+    await touch();
     await _loadMe();
   }
 
@@ -147,8 +167,12 @@ class SessionController extends Notifier<SessionState> {
     }
   }
 
-  void lock() {
+  Future<void> lock() async {
     if (state.status == SessionStatus.loggedIn) {
+      if (_web) {
+        await logout();
+        return;
+      }
       state = SessionState(SessionStatus.locked, me: state.me, email: state.email);
     }
   }
@@ -157,10 +181,30 @@ class SessionController extends Notifier<SessionState> {
     final refreshToken = await _store.read(Keys.refreshToken);
     final deviceId = int.tryParse(await _store.read(Keys.deviceId) ?? '');
     final secret = await _store.read(Keys.deviceSecret);
-    if (refreshToken != null && deviceId != null && secret != null) {
-      await _api.logout(refreshToken: refreshToken, deviceId: deviceId, deviceSecret: secret);
-    }
+    // Close the session on screen first: revoking it on the server can take a while, or fail offline.
     await _expire(null);
+    if (refreshToken != null && deviceId != null && secret != null) {
+      try {
+        await _api.logout(refreshToken: refreshToken, deviceId: deviceId, deviceSecret: secret);
+      } on ApiException {
+        // Already signed out locally; the server session expires on its own.
+      }
+    }
+  }
+
+  /// Records that the admin is here. Browser tabs share the store, so this is how one tab knows
+  /// another was in use and the session is not idle.
+  Future<void> touch() async {
+    if (_web && state.status != SessionStatus.devicePending) {
+      await _store.write(Keys.lastActive, '${DateTime.now().millisecondsSinceEpoch}');
+    }
+  }
+
+  /// Time since the last [touch], or null if there was none.
+  Future<Duration?> idleFor() async {
+    final at = int.tryParse(await _store.read(Keys.lastActive) ?? '');
+    if (at == null) return null;
+    return DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at));
   }
 
   Future<void> _loadMe() async {
@@ -168,7 +212,10 @@ class SessionController extends Notifier<SessionState> {
     state = SessionState(SessionStatus.loggedIn, me: me, email: me.email);
   }
 
-  Future<RefreshOutcome> _refresh() async {
+  // One refresh at a time across browser tabs: they share one rotating token.
+  Future<RefreshOutcome> _refresh() => runExclusive('flariane-refresh', _refreshNow);
+
+  Future<RefreshOutcome> _refreshNow() async {
     final refreshToken = await _store.read(Keys.refreshToken);
     final deviceId = int.tryParse(await _store.read(Keys.deviceId) ?? '');
     final secret = await _store.read(Keys.deviceSecret);
@@ -177,6 +224,7 @@ class SessionController extends Notifier<SessionState> {
       final tokens = await _api.refresh(refreshToken: refreshToken, deviceId: deviceId, deviceSecret: secret);
       _client.accessToken = tokens.accessToken;
       await _store.write(Keys.refreshToken, tokens.refreshToken);
+      await touch();
       return RefreshOutcome.ok;
     } on ApiException catch (e) {
       if (e.status == null) return RefreshOutcome.offline;

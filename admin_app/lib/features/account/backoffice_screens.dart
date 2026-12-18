@@ -92,7 +92,11 @@ class DevicesScreen extends ConsumerWidget {
           final revoked = d['revoked_at'] != null;
           final approved = d['approved_at'] != null;
           return ListTile(
-            leading: Icon(d['platform'] == 'ios' ? Icons.phone_iphone : Icons.phone_android),
+            leading: Icon(switch (d['platform']) {
+              'ios' => Icons.phone_iphone,
+              'web' => Icons.language,
+              _ => Icons.phone_android,
+            }),
             title: Text('n°${d['id']} · ${d['name']}'),
             subtitle: Text('Admin ${d['admin_user_id']} · ${revoked ? 'révoqué' : approved ? 'approuvé' : 'EN ATTENTE'}'),
             trailing: revoked
@@ -660,7 +664,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       final file = await ImagePicker().pickImage(source: ImageSource.gallery);
                       if (file == null) return;
                       try {
-                        await ref.read(adminApiProvider).uploadWaveQr(file.path);
+                        await ref.read(adminApiProvider).uploadWaveQr(file);
                         setState(() => _hasWaveQr = true);
                         if (context.mounted) showInfo(context, 'QR Wave enregistré.');
                       } catch (e) {

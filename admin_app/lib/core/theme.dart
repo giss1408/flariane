@@ -48,7 +48,7 @@ ThemeData buildTheme(Brightness brightness) {
       filled: true,
       fillColor: isDark ? const Color(0xFF1B2221) : Colors.white,
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       elevation: 0,
       color: isDark ? const Color(0xFF1B2221) : Colors.white,
       shape: RoundedRectangleBorder(

@@ -43,6 +43,7 @@ class _FlarianeAdminAppState extends ConsumerState<FlarianeAdminApp> {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(_lock);
+    _lock.dispose();
     super.dispose();
   }
 

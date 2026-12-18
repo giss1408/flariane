@@ -94,7 +94,7 @@ class _QuoteEditorScreenState extends ConsumerState<QuoteEditorScreen> {
       _debounce?.cancel();
       // The screenshot belongs to the draft: make sure one exists first.
       if (_saved == null && !await _save(allowIncomplete: true)) return;
-      final quote = await ref.read(adminApiProvider).uploadQuoteScreenshot(widget.order.id, file.path);
+      final quote = await ref.read(adminApiProvider).uploadQuoteScreenshot(widget.order.id, file);
       if (mounted) setState(() => _saved = quote);
     } catch (e) {
       if (mounted) showError(context, e);
