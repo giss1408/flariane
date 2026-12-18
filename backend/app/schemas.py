@@ -57,6 +57,10 @@ class VerifyPhoneIn(In):
     code: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
 
 
+class ReferralIn(In):
+    code: Annotated[str, StringConstraints(min_length=3, max_length=12)]
+
+
 class UnverifiedCustomerOut(BaseModel):
     id: int
     display_name: str | None
@@ -128,6 +132,10 @@ class AdminLoginIn(In):
     email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=200)]
     password: Annotated[str, StringConstraints(max_length=200)]
     totp: Annotated[str, StringConstraints(pattern=r"^(\d{6})?$")] = ""  # empty for admins without a code
+    device: DeviceIn
+
+
+class AdminSsoLoginIn(In):
     device: DeviceIn
 
 

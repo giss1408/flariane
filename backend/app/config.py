@@ -1,9 +1,9 @@
 from functools import lru_cache
 from typing import Literal
 
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, field_validator
+from regisse_kit.db_url import to_asyncpg_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -77,6 +77,25 @@ class Settings(BaseSettings):
     register_per_ip_hour: int = 5
     register_global_hour: int = 300
 
+    # SSO dual-accept (platform `auth` service). Off by default: flariane's own tokens keep working either way.
+    # When on, customer routes ALSO accept tokens issued by `auth` for audience "flariane" (customer app only;
+    # admin routes are unchanged for now). `sso_jwks_url` is fetched server-side and cached.
+    sso_enabled: bool = False
+    sso_issuer: str = ""
+    sso_jwks_url: str = ""
+    sso_audience: str = "flariane"
+    # Back office (admins): after signing in through auth, the admin app exchanges the auth token for a flariane session
+    # (POST /admin/auth/sso-login) so device approval stays in flariane. These let flariane ask auth if the session is alive.
+    # The auth service calls POST /internal/phone-changed BEFORE it changes a person's number, so her customer row follows the new number
+    # (same shared key on both sides: AUTH_PRODUCT_HOOKS_JSON in auth, FLR_AUTH_HOOK_KEY here; off while empty or shorter than 16 characters).
+    auth_hook_key: str = ""
+    sso_auth_url: str = ""  # base URL of auth reachable from flariane, e.g. http://auth-web:8000
+    sso_service_key: str = ""
+    # Auth unreachable at an admin refresh: True keeps the session (availability), False ends it (strictness).
+    sso_admin_fail_open: bool = True
+    # After the admin cutover: refuse flariane's own email/password admin login.
+    sso_admin_only: bool = False
+
     # One-time creation of the first super admin over HTTP (hosts without a shell). Empty = disabled.
     setup_token: str = ""
 
@@ -88,14 +107,7 @@ class Settings(BaseSettings):
     def _asyncpg_url(cls, v: str) -> str:
         """Render/Neon give postgres://…?sslmode=require[&channel_binding=require]; SQLAlchemy+asyncpg
         wants postgresql+asyncpg://…?ssl=require and rejects channel_binding."""
-        parts = urlsplit(v)
-        scheme = "postgresql+asyncpg" if parts.scheme in ("postgres", "postgresql") else parts.scheme
-        query = [
-            ("ssl", val) if key == "sslmode" else (key, val)
-            for key, val in parse_qsl(parts.query)
-            if key != "channel_binding"
-        ]
-        return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+        return to_asyncpg_url(v)
 
     @property
     def dev_routes_enabled(self) -> bool:
